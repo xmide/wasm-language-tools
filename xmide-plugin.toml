@@ -15,3 +15,18 @@ capabilities = ["process"]
 id = "wasm"
 markers = ["wkg.toml", "wkg.lock"]
 outer-markers = ["*.wat", "*.wast"]
+
+# Only which files are WAT, as a server names languages of its own plugin. How they are
+# coloured and commented out is said by xmide-wasm, of the language with the same id. Not
+# *.wast: the server takes a script for a module, and finds errors in all of it.
+[[contributes.languages]]
+id = "wat"
+name = "WAT"
+patterns = ["*.wat"]
+
+# Of WebAssembly Language Tools: see README.md for how to get it.
+[[contributes.language-servers]]
+id = "wat-server"
+languages = ["wat"]
+projects = ["wasm"]
+program = "wat_server"
