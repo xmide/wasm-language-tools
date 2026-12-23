@@ -24,9 +24,11 @@ id = "wat"
 name = "WAT"
 patterns = ["*.wat"]
 
-# Of WebAssembly Language Tools: see README.md for how to get it.
+# Of WebAssembly Language Tools: README.md has the other ways to get it. The IDE shows the line
+# of install when the program is not there, and never runs it (decision-81).
 [[contributes.language-servers]]
 id = "wat-server"
 languages = ["wat"]
 projects = ["wasm"]
 program = "wat_server"
+install = "cargo install wat_server"

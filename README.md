@@ -24,9 +24,14 @@ brings none of them: install those you want, where your `PATH` finds them.
 | [`wasmtime`](https://github.com/bytecodealliance/wasmtime) (Apache-2.0 with the LLVM exception) | Running modules and components, and `.wast` files as tests | `brew install wasmtime`, or its [other ways](https://docs.wasmtime.dev/cli-install.html) | not yet |
 | `wkg`, of [wasm-pkg-tools](https://github.com/bytecodealliance/wasm-pkg-tools) (Apache-2.0 with the LLVM exception) | Fetching the WIT packages a project depends on | `cargo install wkg`, or a [release](https://github.com/bytecodealliance/wasm-pkg-tools/releases) | not yet |
 
-Without `wat_server` the IDE says once for each project that the language server was not started,
-and the rest works as before. After installing it, press **Restart** in the list of language
-servers, which the status bar opens.
+Without `wat_server` the IDE says so once for each project, and the rest works as before:
+
+> The language server wat-server was not started: wat_server is not installed, or is not in the
+> PATH. To get it: cargo install wat_server
+
+In a folder on another machine or in a container it says where it is missing, and that is where to
+install it. The IDE does not install it for you. After installing it, press **Restart** in the
+list of language servers, which the status bar opens.
 
 It is only for modules in text. The scripts of the tests of WebAssembly (`*.wast`) are not for
 it: it finds errors in all of them.
