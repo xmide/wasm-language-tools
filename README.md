@@ -5,8 +5,9 @@ The plugin of xmide for the tools of WebAssembly: what needs a program to be sta
 With it, a WAT file (`*.wat`) has what
 [WebAssembly Language Tools](https://github.com/g-plane/wasm-language-tools) gives: errors and
 warnings, hover, completion, go to definition, rename and formatting. The server is
-`wat_server`, which you install yourself: see below. Running with wasmtime and fetching WIT
-packages come next.
+`wat_server`. Files that can be run are offered in **Run**, with
+[wasmtime](https://wasmtime.dev). You install both programs yourself: see below. Fetching WIT
+packages comes next.
 
 The colours of WIT and WAT and the viewer of `.wasm` files are in another plugin,
 [xmide-wasm](https://github.com/xmide/xmide-wasm). Install that one too: neither needs the
@@ -21,7 +22,7 @@ brings none of them: install those you want, where your `PATH` finds them.
 | Program | What it is for | How to get it | Used |
 |---|---|---|---|
 | `wat_server`, of [WebAssembly Language Tools](https://github.com/g-plane/wasm-language-tools) (MIT) | Problems, completion, hover, definition and formatting in WAT files | `cargo install wat_server`, or its [other ways](https://github.com/g-plane/wasm-language-tools/blob/main/docs/guide/getting-started/executable.md) | yes: tried with 0.12.0 |
-| [`wasmtime`](https://github.com/bytecodealliance/wasmtime) (Apache-2.0 with the LLVM exception) | Running modules and components, and `.wast` files as tests | `brew install wasmtime`, or its [other ways](https://docs.wasmtime.dev/cli-install.html) | not yet |
+| [`wasmtime`](https://github.com/bytecodealliance/wasmtime) (Apache-2.0 with the LLVM exception) | Running modules and components; `.wast` files as tests, not yet | `brew install wasmtime`, or its [other ways](https://docs.wasmtime.dev/cli-install.html) | yes: tried with 52.0.1 |
 | `wkg`, of [wasm-pkg-tools](https://github.com/bytecodealliance/wasm-pkg-tools) (Apache-2.0 with the LLVM exception) | Fetching the WIT packages a project depends on | `cargo install wkg`, or a [release](https://github.com/bytecodealliance/wasm-pkg-tools/releases) | not yet |
 
 Without `wat_server` the IDE says so once for each project, and the rest works as before:
@@ -38,11 +39,33 @@ it: it finds errors in all of them.
 
 A language server for WIT is still to be chosen.
 
+Without `wasmtime` the IDE says so once for each project that has something to run, with how to
+get it.
+
+## Running
+
+What a `*.wat` or `*.wasm` file exports says what can be done with it, and **Run** offers it:
+
+| It exports | It is run with |
+|---|---|
+| `_start`, if it is a module; `wasi:cli/run`, if it is a component | `wasmtime run` |
+| `wasi:http/incoming-handler`, or `wasi:http/handler` of WASI 0.3 | `wasmtime serve`, at http://127.0.0.1:8080 |
+
+What is served is only for this machine, and one at a time, since they share the port. A program
+is given no folder, none of your variables and no argument. To give it some, or another port, add a
+configuration of your own in `.xmide/run.toml`, with `wasmtime` and what you want to tell it.
+
+An error in the text of a WAT file is in the Problems panel when wasmtime says its line. Of an
+error of types it says only the byte: `wat_server` finds those while you write.
+
+Not offered are the files that git ignores, such as what cargo leaves in `target`, and those of
+more than 8 MB.
+
 ## Projects
 
 A folder with a `wkg.toml` or a `wkg.lock` is a project of WebAssembly. So is the outermost
-folder that directly holds a `*.wat` or `*.wast` file, if it is in no other: a tree of such
-files is one project, and has one language server.
+folder that directly holds a `*.wat`, `*.wast` or `*.wasm` file, if it is in no other: a tree of
+such files is one project, and has one language server.
 
 ## Install
 
@@ -54,4 +77,24 @@ every plugin whose repository is beside it, and **Plugins: Reload Plugins** take
 
 ```sh
 XMIDE_PLUGINS_DIR=.. cargo run
+```
+
+## What is in it
+
+- `xmide-plugin.toml`: the manifest, with the language server, the kind of project and how
+  wasmtime writes an error.
+- `plugin.wasm`: the plugin's code, built from `src` with `./build.sh`, so that nothing has to be
+  built to install it:
+  - `src/exports.rs`: what can be done with a file. A `.wasm` is read with
+    [wasmparser](https://github.com/bytecodealliance/wasm-tools) (MIT, among others);
+  - `src/runs.rs`: how each is run;
+  - `src/lib.rs`: the calls of the IDE.
+
+After a change in `src`, build it again and commit `plugin.wasm` with it. The build needs xmide's
+own repository, `ide/`, beside this one: the plugin API comes from there. The checks:
+
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```

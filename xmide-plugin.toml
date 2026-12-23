@@ -1,20 +1,22 @@
 # The tools of WebAssembly: what the IDE starts programs for. The colours of WIT and WAT and
 # the viewer of .wasm files are in another plugin, xmide-wasm, which runs nothing
-# (decision-77). No entry: the plugin has no code yet.
+# (decision-77).
 id = "xmide.wasm-tools"
 name = "WebAssembly Tools"
 version = "0.1.0"
 api_version = "0.1"
-# To have the IDE start the programs that README.md lists.
+# What finds what can be run. Built by `./build.sh`.
+entry = "plugin.wasm"
+# To have the IDE start the programs that README.md lists, and to look for wasmtime.
 capabilities = ["process"]
 
 # What the language servers and the runs hang on. A package of wkg says where its top is. Most
-# WAT files are in no package: then it is the outermost folder that has one, so that a tree of
-# them is one project, with one server, and not one for each folder.
+# files are in no package: then it is the outermost folder that has one, so that a tree of them
+# is one project, with one server, and not one for each folder.
 [[contributes.projects]]
 id = "wasm"
 markers = ["wkg.toml", "wkg.lock"]
-outer-markers = ["*.wat", "*.wast"]
+outer-markers = ["*.wat", "*.wast", "*.wasm"]
 
 # Only which files are WAT, as a server names languages of its own plugin. How they are
 # coloured and commented out is said by xmide-wasm, of the language with the same id. Not
@@ -32,3 +34,17 @@ languages = ["wat"]
 projects = ["wasm"]
 program = "wat_server"
 install = "cargo install wat_server"
+
+# The files that are commands or answer HTTP, with wasmtime.
+[contributes.run]
+projects = ["wasm"]
+
+# How wasmtime writes what is wrong with the text of a file: what, and below it where. An error
+# that it finds later, as one of types, has no line but a byte of the file, and is not listed.
+[[contributes.problems]]
+projects = ["wasm"]
+source = "wasmtime"
+lines = [
+    '^Error: (?<message>.+)$',
+    '^ *--> (?<file>.+):(?<line>\d+):(?<column>\d+)$',
+]
