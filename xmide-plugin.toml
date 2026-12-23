@@ -1,0 +1,17 @@
+# The tools of WebAssembly: what the IDE starts programs for. The colours of WIT and WAT and
+# the viewer of .wasm files are in another plugin, xmide-wasm, which runs nothing
+# (decision-77). No entry: the plugin has no code yet.
+id = "xmide.wasm-tools"
+name = "WebAssembly Tools"
+version = "0.1.0"
+api_version = "0.1"
+# To have the IDE start the programs that README.md lists.
+capabilities = ["process"]
+
+# What the language servers and the runs hang on. A package of wkg says where its top is. Most
+# WAT files are in no package: then it is the outermost folder that has one, so that a tree of
+# them is one project, with one server, and not one for each folder.
+[[contributes.projects]]
+id = "wasm"
+markers = ["wkg.toml", "wkg.lock"]
+outer-markers = ["*.wat", "*.wast"]
