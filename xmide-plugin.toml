@@ -55,6 +55,10 @@ install = "cargo install --locked --git https://github.com/chiploom/zed-wit wit-
 [contributes.run]
 projects = ["wasm"]
 
+# The scripts of tests (*.wast), each run with `wasmtime wast`.
+[contributes.tests]
+projects = ["wasm"]
+
 # How wasmtime writes what is wrong with the text of a file: what, and below it where. An error
 # that it finds later, as one of types, has no line but a byte of the file, and is not listed.
 [[contributes.problems]]

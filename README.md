@@ -7,7 +7,8 @@ With it, a WAT file (`*.wat`) has what
 warnings, hover, completion, go to definition, rename and formatting. The server is
 `wat_server`. A WIT file (`*.wit`) has what `wit-language-server` of
 [zed-wit](https://github.com/chiploom/zed-wit) gives: see below. Files that can be run are offered in **Run**, with
-[wasmtime](https://wasmtime.dev). You install both programs yourself: see below. Fetching WIT
+[wasmtime](https://wasmtime.dev), and the scripts of tests (`*.wast`) are tests in the **Tests**
+panel. You install both programs yourself: see below. Fetching WIT
 packages comes next.
 
 The colours of WIT and WAT and the viewer of `.wasm` files are in another plugin,
@@ -24,7 +25,7 @@ brings none of them: install those you want, where your `PATH` finds them.
 |---|---|---|---|
 | `wat_server`, of [WebAssembly Language Tools](https://github.com/g-plane/wasm-language-tools) (MIT) | Problems, completion, hover, definition and formatting in WAT files | `cargo install wat_server`, or its [other ways](https://github.com/g-plane/wasm-language-tools/blob/main/docs/guide/getting-started/executable.md) | yes: tried with 0.12.0 |
 | `wit-language-server`, of [zed-wit](https://github.com/chiploom/zed-wit) (MIT or Apache-2.0) | Problems, hover, completion of types, references and formatting in WIT files | `cargo install --locked --git https://github.com/chiploom/zed-wit wit-language-server`, or a [release](https://github.com/chiploom/zed-wit/releases) | yes: tried with 0.1.2, on Linux only |
-| [`wasmtime`](https://github.com/bytecodealliance/wasmtime) (Apache-2.0 with the LLVM exception) | Running modules and components; `.wast` files as tests, not yet | `brew install wasmtime`, or its [other ways](https://docs.wasmtime.dev/cli-install.html) | yes: tried with 52.0.1 |
+| [`wasmtime`](https://github.com/bytecodealliance/wasmtime) (Apache-2.0 with the LLVM exception) | Running modules and components, and `.wast` files as tests | `brew install wasmtime`, or its [other ways](https://docs.wasmtime.dev/cli-install.html) | yes: tried with 52.0.1 |
 | `wkg`, of [wasm-pkg-tools](https://github.com/bytecodealliance/wasm-pkg-tools) (Apache-2.0 with the LLVM exception) | Fetching the WIT packages a project depends on | `cargo install wkg`, or a [release](https://github.com/bytecodealliance/wasm-pkg-tools/releases) | not yet |
 
 Without a server the IDE says so once for each project where a file of its language is opened,
@@ -75,6 +76,19 @@ error of types it says only the byte: `wat_server` finds those while you write.
 Not offered are the files that git ignores, such as what cargo leaves in `target`, and those of
 more than 8 MB.
 
+## Tests
+
+Each `*.wast` file of a project is a test in the **Tests** panel, run with `wasmtime wast`, one
+after another. One that fails says why, as wasmtime says it, and goes to the line of the
+directive that failed, or of the error in its text:
+
+> result 0 didn't match
+> expected 5 / 0x0000000000000005
+> actual 4 / 0x0000000000000004
+
+The assertions of a file are not listed: wasmtime stops a script at the first that fails, and
+says nothing of those that pass. The files that git ignores are not tests.
+
 ## Projects
 
 A folder with a `wkg.toml` or a `wkg.lock` is a project of WebAssembly. So is the outermost
@@ -95,13 +109,14 @@ XMIDE_PLUGINS_DIR=.. cargo run
 
 ## What is in it
 
-- `xmide-plugin.toml`: the manifest, with the language servers, the kind of project and how
+- `xmide-plugin.toml`: the manifest, with the language servers, the kind of project, the tests and how
   wasmtime writes an error.
 - `plugin.wasm`: the plugin's code, built from `src` with `./build.sh`, so that nothing has to be
   built to install it:
   - `src/exports.rs`: what can be done with a file. A `.wasm` is read with
     [wasmparser](https://github.com/bytecodealliance/wasm-tools) (MIT, among others);
   - `src/runs.rs`: how each is run;
+  - `src/wast.rs`: the scripts that are tests, and what wasmtime says of one that fails;
   - `src/lib.rs`: the calls of the IDE.
 
 After a change in `src`, build it again and commit `plugin.wasm` with it. The build needs xmide's

@@ -2,19 +2,24 @@
 //!
 //! The language server, which the IDE starts and talks to itself, the kind of project and how
 //! wasmtime writes an error are in its manifest (`xmide-plugin.toml`). The component finds what
-//! can be run with wasmtime in a project, and says when wasmtime is not there.
+//! can be run with wasmtime in a project, and says when wasmtime is not there. It lists the
+//! scripts of tests (`*.wast`) as tests, and runs them with `wasmtime wast`.
 
 mod exports;
 mod runs;
+mod wast;
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use xm_plugin_api::guest::{self, LogLevel, MessageLevel, Plugin, files, process, run};
+use xm_plugin_api::guest::{
+    self, LogLevel, MessageLevel, Plugin, files, process, run, tests as testing,
+};
 
 use runs::{Listed, Project};
+use wast::{Run, Running};
 
 /// How long the files of a project are read in one call. Every plugin waits meanwhile, and the
 /// IDE stops one that takes five seconds.
@@ -31,6 +36,8 @@ struct State {
     projects: HashMap<String, Project>,
     /// The shells that look for wasmtime, each with the root it is for.
     looking: HashMap<process::ProcessId, String>,
+    /// The runs of tests that are not finished.
+    runs: HashMap<testing::RunId, Run>,
 }
 
 /// The component stays loaded between calls, and is called by one thread.
@@ -69,7 +76,110 @@ fn missing(root: &str) -> String {
     )
 }
 
+/// The scripts of tests in the project at `root`, by their paths from it.
+fn scripts(root: &str) -> Result<Vec<String>, String> {
+    let listed = files::list_files(root, &[wast::PATTERN.to_owned()])?;
+    Ok(listed.into_iter().map(|file| file.path).collect())
+}
+
+/// Starts the next script of a run, or finishes it when none is left. One that cannot be
+/// started has failed, and the run goes on.
+fn go_on(run: testing::RunId) {
+    let mut state = state();
+    let Some(going) = state.runs.get_mut(&run) else {
+        return;
+    };
+    while let Some(path) = going.waiting.pop_front() {
+        let options = process::SpawnOptions {
+            program: runs::PROGRAM.into(),
+            args: wast::arguments(&path),
+            cwd: Some(going.root.clone()),
+            env: Vec::new(),
+        };
+        testing::output(
+            run,
+            &format!("{} {}\n", runs::PROGRAM, options.args.join(" ")),
+        );
+        match process::spawn_background(&options) {
+            Ok(process) => {
+                let running = testing::TestState::Running;
+                testing::report(run, &path, &wast::starting(running));
+                going.running = Some(Running {
+                    process,
+                    path,
+                    output: Vec::new(),
+                    since: Instant::now(),
+                });
+                return;
+            }
+            Err(error) => {
+                testing::output(run, &format!("{error}\n"));
+                testing::report(run, &path, &wast::not_started(&error));
+            }
+        }
+    }
+    state.runs.remove(&run);
+    drop(state);
+    testing::finish(run);
+}
+
+/// Stops a run: what it is on is killed, and the rest is not run.
+fn stop(run: testing::RunId) {
+    let stopped = state().runs.remove(&run);
+    if let Some(running) = stopped.and_then(|it| it.running) {
+        process::kill(running.process);
+    }
+    testing::finish(run);
+}
+
 impl Plugin for WasmTools {
+    fn discover_tests(root: String, _project: String) {
+        match scripts(&root) {
+            Ok(paths) => testing::set_items(&root, &wast::items(&root, paths)),
+            Err(error) => {
+                let text = format!("cannot look for the tests of {root}: {error}");
+                guest::log(LogLevel::Warn, &text);
+            }
+        }
+    }
+
+    fn run_tests(run: testing::RunId, root: String, chosen: Vec<String>) {
+        // Without any, all of them: those that are there now.
+        let paths = match chosen.is_empty() {
+            false => Ok(chosen),
+            true => scripts(&root),
+        };
+        match paths {
+            Ok(paths) => {
+                state().runs.insert(run, Run::new(root, paths));
+                go_on(run);
+            }
+            Err(error) => {
+                testing::output(run, &format!("cannot look for the tests: {error}\n"));
+                testing::finish(run);
+            }
+        }
+    }
+
+    fn cancel_test_run(run: testing::RunId) {
+        stop(run);
+    }
+
+    fn handle_process_output(
+        process: process::ProcessId,
+        _output: process::OutputStream,
+        bytes: Vec<u8>,
+    ) {
+        let mut state = state();
+        let of_process = |(_, run): &(&testing::RunId, &mut Run)| {
+            run.running.as_ref().is_some_and(|it| it.process == process)
+        };
+        if let Some((run, going)) = state.runs.iter_mut().find(of_process) {
+            testing::output(*run, &String::from_utf8_lossy(&bytes));
+            going.running.as_mut().unwrap().output.extend(bytes);
+        }
+    }
+
     fn discover_run_configurations(root: String, _project: String) {
         let listed = match files::list_files(&root, &runs::PATTERNS.map(str::to_owned)) {
             Ok(listed) => listed.into_iter(),
@@ -102,13 +212,35 @@ impl Plugin for WasmTools {
     }
 
     fn handle_project_closed(root: String, _project: String) {
-        state().projects.remove(&root);
+        let mut state = state();
+        state.projects.remove(&root);
+        let runs = state.runs.iter().filter(|(_, run)| run.root == root);
+        let runs: Vec<_> = runs.map(|(run, _)| *run).collect();
+        drop(state);
+        runs.into_iter().for_each(stop);
     }
 
     fn handle_process_exit(process: process::ProcessId, exit_code: Option<i32>) {
-        let root = state().looking.remove(&process);
-        if let Some(root) = root.filter(|_| exit_code == Some(NOT_FOUND)) {
-            guest::show_message(MessageLevel::Warning, &missing(&root));
+        let mut state = state();
+        if let Some(root) = state.looking.remove(&process) {
+            drop(state);
+            if exit_code == Some(NOT_FOUND) {
+                guest::show_message(MessageLevel::Warning, &missing(&root));
+            }
+            return;
+        }
+        // The script of a run ended: it says how it went, and the next one is started. Of a
+        // run that was stopped nothing is known any more.
+        let ended = state.runs.iter_mut().find_map(|(run, going)| {
+            let running = going.running.take_if(|it| it.process == process)?;
+            Some((*run, going.root.clone(), running))
+        });
+        drop(state);
+        if let Some((run, root, running)) = ended {
+            let output = String::from_utf8_lossy(&running.output);
+            let result = wast::outcome(&root, &running.path, exit_code, &output, running.since);
+            testing::report(run, &running.path, &result);
+            go_on(run);
         }
     }
 }
@@ -131,11 +263,16 @@ mod tests {
             Some(std::path::Path::new("plugin.wasm"))
         );
         assert_eq!(manifest.capabilities, [Capability::Process]);
+        // The tests are found in the same projects, where a script is a marker.
+        assert_eq!(manifest.tests.as_ref().unwrap().projects, ["wasm"]);
         let [project] = &manifest.projects[..] else {
             panic!("one kind of project");
         };
         // A folder with a file that is run is a project, or nothing would ask about it.
-        for pattern in super::runs::PATTERNS {
+        for pattern in super::runs::PATTERNS
+            .into_iter()
+            .chain([super::wast::PATTERN])
+        {
             assert!(project.outer_markers.iter().any(|it| it == pattern));
         }
     }
