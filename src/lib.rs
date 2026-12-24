@@ -3,9 +3,11 @@
 //! The language server, which the IDE starts and talks to itself, the kind of project and how
 //! wasmtime writes an error are in its manifest (`xmide-plugin.toml`). The component finds what
 //! can be run with wasmtime in a project, and says when wasmtime is not there. It lists the
-//! scripts of tests (`*.wast`) as tests, and runs them with `wasmtime wast`.
+//! scripts of tests (`*.wast`) as tests, and runs them with `wasmtime wast`. For each folder of
+//! WIT files it offers to fetch the packages they name, with wkg.
 
 mod exports;
+mod packages;
 mod runs;
 mod wast;
 
@@ -132,6 +134,19 @@ fn stop(run: testing::RunId) {
     testing::finish(run);
 }
 
+/// What fetches the packages that each WIT package of the project at `root` names.
+fn fetches(root: &str) -> Vec<run::RunConfiguration> {
+    let listed = files::list_files(root, &[packages::PATTERN.to_owned()]);
+    let listed = listed.unwrap_or_else(|error| {
+        let text = format!("cannot look for the WIT packages of {root}: {error}");
+        guest::log(LogLevel::Warn, &text);
+        Vec::new()
+    });
+    let folders = packages::folders(listed.iter().map(|file| file.path.as_str()));
+    let fetch = |folder| packages::configuration(root, folder);
+    folders.into_iter().filter_map(fetch).collect()
+}
+
 impl Plugin for WasmTools {
     fn discover_tests(root: String, _project: String) {
         match scripts(&root) {
@@ -205,6 +220,8 @@ impl Plugin for WasmTools {
         let look = !found.is_empty() && !project.looked;
         project.looked |= look;
         drop(state);
+        let mut found = found;
+        found.extend(fetches(&root));
         run::set_configurations(&root, &found);
         if look {
             look_for_wasmtime(&root);
@@ -269,10 +286,8 @@ mod tests {
             panic!("one kind of project");
         };
         // A folder with a file that is run is a project, or nothing would ask about it.
-        for pattern in super::runs::PATTERNS
-            .into_iter()
-            .chain([super::wast::PATTERN])
-        {
+        let read = [super::wast::PATTERN, super::packages::PATTERN];
+        for pattern in super::runs::PATTERNS.into_iter().chain(read) {
             assert!(project.outer_markers.iter().any(|it| it == pattern));
         }
     }

@@ -8,8 +8,8 @@ warnings, hover, completion, go to definition, rename and formatting. The server
 `wat_server`. A WIT file (`*.wit`) has what `wit-language-server` of
 [zed-wit](https://github.com/chiploom/zed-wit) gives: see below. Files that can be run are offered in **Run**, with
 [wasmtime](https://wasmtime.dev), and the scripts of tests (`*.wast`) are tests in the **Tests**
-panel. You install both programs yourself: see below. Fetching WIT
-packages comes next.
+panel. You install both programs yourself: see below. The WIT
+packages that a package names are fetched with `wkg`, from **Run**.
 
 The colours of WIT and WAT and the viewer of `.wasm` files are in another plugin,
 [xmide-wasm](https://github.com/xmide/xmide-wasm). Install that one too: neither needs the
@@ -26,7 +26,7 @@ brings none of them: install those you want, where your `PATH` finds them.
 | `wat_server`, of [WebAssembly Language Tools](https://github.com/g-plane/wasm-language-tools) (MIT) | Problems, completion, hover, definition and formatting in WAT files | `cargo install wat_server`, or its [other ways](https://github.com/g-plane/wasm-language-tools/blob/main/docs/guide/getting-started/executable.md) | yes: tried with 0.12.0 |
 | `wit-language-server`, of [zed-wit](https://github.com/chiploom/zed-wit) (MIT or Apache-2.0) | Problems, hover, completion of types, references and formatting in WIT files | `cargo install --locked --git https://github.com/chiploom/zed-wit wit-language-server`, or a [release](https://github.com/chiploom/zed-wit/releases) | yes: tried with 0.1.2, on Linux only |
 | [`wasmtime`](https://github.com/bytecodealliance/wasmtime) (Apache-2.0 with the LLVM exception) | Running modules and components, and `.wast` files as tests | `brew install wasmtime`, or its [other ways](https://docs.wasmtime.dev/cli-install.html) | yes: tried with 52.0.1 |
-| `wkg`, of [wasm-pkg-tools](https://github.com/bytecodealliance/wasm-pkg-tools) (Apache-2.0 with the LLVM exception) | Fetching the WIT packages a project depends on | `cargo install wkg`, or a [release](https://github.com/bytecodealliance/wasm-pkg-tools/releases) | not yet |
+| `wkg`, of [wasm-pkg-tools](https://github.com/bytecodealliance/wasm-pkg-tools) (Apache-2.0 with the LLVM exception) | Fetching the WIT packages a project depends on | `cargo install wkg`, or a [release](https://github.com/bytecodealliance/wasm-pkg-tools/releases) | yes: tried with 0.16.3, on Linux only |
 
 Without a server the IDE says so once for each project where a file of its language is opened,
 and the rest works as before:
@@ -76,6 +76,17 @@ error of types it says only the byte: `wat_server` finds those while you write.
 Not offered are the files that git ignores, such as what cargo leaves in `target`, and those of
 more than 8 MB.
 
+## WIT packages
+
+A WIT package names others, as `wasi:http`, whose files are kept in the `deps` folder inside its
+own. For each folder that directly holds `*.wit` files, **Run** offers **Fetch WIT packages
+(folder)**. It runs `wkg fetch` for that folder, started in the folder beside it, as you would
+for a folder `wit`: what is fetched goes to `deps`, and `wkg.lock`, beside the folder, says
+which versions. It goes to the network, and only when you run it.
+
+Without `wkg`, what you read in the output is how to get it. The folders under a `deps` are
+what was fetched, and are not offered.
+
 ## Tests
 
 Each `*.wast` file of a project is a test in the **Tests** panel, run with `wasmtime wast`, one
@@ -116,6 +127,7 @@ XMIDE_PLUGINS_DIR=.. cargo run
   - `src/exports.rs`: what can be done with a file. A `.wasm` is read with
     [wasmparser](https://github.com/bytecodealliance/wasm-tools) (MIT, among others);
   - `src/runs.rs`: how each is run;
+  - `src/packages.rs`: the folders that are WIT packages, and how wkg fetches for one;
   - `src/wast.rs`: the scripts that are tests, and what wasmtime says of one that fails;
   - `src/lib.rs`: the calls of the IDE.
 
