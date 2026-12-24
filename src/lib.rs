@@ -141,6 +141,28 @@ mod tests {
     }
 
     #[test]
+    fn each_language_has_its_server_in_the_same_kind_of_project_with_how_to_get_it() {
+        let manifest = manifest();
+        let servers = manifest.language_servers.iter();
+        let found: Vec<_> = servers
+            .map(|it| (&it.languages[..], &it.projects[..], it.program.as_str()))
+            .collect();
+        let wasm = &["wasm".to_owned()][..];
+        let expected = [
+            (&["wat".to_owned()][..], wasm, "wat_server"),
+            (&["wit".to_owned()][..], wasm, "wit-language-server"),
+        ];
+        assert_eq!(found, expected);
+        for server in &manifest.language_servers {
+            let install = server.install.as_deref().expect("how to get it");
+            assert!(install.starts_with("cargo install ") && install.ends_with(&server.program));
+        }
+        // A folder with only WIT files is a project, or its server would have no root.
+        let project = &manifest.projects[0];
+        assert!(project.outer_markers.iter().any(|it| it == "*.wit"));
+    }
+
+    #[test]
     fn the_errors_of_wasmtime_with_a_place_are_read() {
         let manifest = manifest();
         let [errors] = &manifest.problems[..] else {

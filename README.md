@@ -5,7 +5,8 @@ The plugin of xmide for the tools of WebAssembly: what needs a program to be sta
 With it, a WAT file (`*.wat`) has what
 [WebAssembly Language Tools](https://github.com/g-plane/wasm-language-tools) gives: errors and
 warnings, hover, completion, go to definition, rename and formatting. The server is
-`wat_server`. Files that can be run are offered in **Run**, with
+`wat_server`. A WIT file (`*.wit`) has what `wit-language-server` of
+[zed-wit](https://github.com/chiploom/zed-wit) gives: see below. Files that can be run are offered in **Run**, with
 [wasmtime](https://wasmtime.dev). You install both programs yourself: see below. Fetching WIT
 packages comes next.
 
@@ -22,10 +23,12 @@ brings none of them: install those you want, where your `PATH` finds them.
 | Program | What it is for | How to get it | Used |
 |---|---|---|---|
 | `wat_server`, of [WebAssembly Language Tools](https://github.com/g-plane/wasm-language-tools) (MIT) | Problems, completion, hover, definition and formatting in WAT files | `cargo install wat_server`, or its [other ways](https://github.com/g-plane/wasm-language-tools/blob/main/docs/guide/getting-started/executable.md) | yes: tried with 0.12.0 |
+| `wit-language-server`, of [zed-wit](https://github.com/chiploom/zed-wit) (MIT or Apache-2.0) | Problems, hover, completion of types, references and formatting in WIT files | `cargo install --locked --git https://github.com/chiploom/zed-wit wit-language-server`, or a [release](https://github.com/chiploom/zed-wit/releases) | yes: tried with 0.1.2, on Linux only |
 | [`wasmtime`](https://github.com/bytecodealliance/wasmtime) (Apache-2.0 with the LLVM exception) | Running modules and components; `.wast` files as tests, not yet | `brew install wasmtime`, or its [other ways](https://docs.wasmtime.dev/cli-install.html) | yes: tried with 52.0.1 |
 | `wkg`, of [wasm-pkg-tools](https://github.com/bytecodealliance/wasm-pkg-tools) (Apache-2.0 with the LLVM exception) | Fetching the WIT packages a project depends on | `cargo install wkg`, or a [release](https://github.com/bytecodealliance/wasm-pkg-tools/releases) | not yet |
 
-Without `wat_server` the IDE says so once for each project, and the rest works as before:
+Without a server the IDE says so once for each project where a file of its language is opened,
+and the rest works as before:
 
 > The language server wat-server was not started: wat_server is not installed, or is not in the
 > PATH. To get it: cargo install wat_server
@@ -37,7 +40,18 @@ list of language servers, which the status bar opens.
 It is only for modules in text. The scripts of the tests of WebAssembly (`*.wast`) are not for
 it: it finds errors in all of them.
 
-A language server for WIT is still to be chosen.
+### WIT
+
+`wit-language-server` reads a folder of `*.wit` files as one package, with the packages in its
+`deps` folder, and finds what [wit-parser](https://github.com/bytecodealliance/wasm-tools) finds:
+the first error of the package, with its place. It has hover on the name of a type, completion
+where a type is written, references within the file, formatting, and a fix for a mistyped name.
+Go to definition stops at the `use` line of the same file. It has no symbols, rename or folding.
+
+It is young, and kept by one person: the choice, and what the others do, is in xmide's study of
+2026-12-24. On crates.io the name `wit-language-server` is of another project, which is why the
+line of install names the repository. It was built with wit-parser 0.260: what WIT gains after
+that is an error for it.
 
 Without `wasmtime` the IDE says so once for each project that has something to run, with how to
 get it.
@@ -64,7 +78,7 @@ more than 8 MB.
 ## Projects
 
 A folder with a `wkg.toml` or a `wkg.lock` is a project of WebAssembly. So is the outermost
-folder that directly holds a `*.wat`, `*.wast` or `*.wasm` file, if it is in no other: a tree of
+folder that directly holds a `*.wat`, `*.wast`, `*.wasm` or `*.wit` file, if it is in no other: a tree of
 such files is one project, and has one language server.
 
 ## Install
@@ -81,7 +95,7 @@ XMIDE_PLUGINS_DIR=.. cargo run
 
 ## What is in it
 
-- `xmide-plugin.toml`: the manifest, with the language server, the kind of project and how
+- `xmide-plugin.toml`: the manifest, with the language servers, the kind of project and how
   wasmtime writes an error.
 - `plugin.wasm`: the plugin's code, built from `src` with `./build.sh`, so that nothing has to be
   built to install it:

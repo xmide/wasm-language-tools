@@ -12,11 +12,12 @@ capabilities = ["process"]
 
 # What the language servers and the runs hang on. A package of wkg says where its top is. Most
 # files are in no package: then it is the outermost folder that has one, so that a tree of them
-# is one project, with one server, and not one for each folder.
+# is one project, with one server, and not one for each folder. For WIT that is the folder of
+# the package, with its `deps` inside.
 [[contributes.projects]]
 id = "wasm"
 markers = ["wkg.toml", "wkg.lock"]
-outer-markers = ["*.wat", "*.wast", "*.wasm"]
+outer-markers = ["*.wat", "*.wast", "*.wasm", "*.wit"]
 
 # Only which files are WAT, as a server names languages of its own plugin. How they are
 # coloured and commented out is said by xmide-wasm, of the language with the same id. Not
@@ -34,6 +35,21 @@ languages = ["wat"]
 projects = ["wasm"]
 program = "wat_server"
 install = "cargo install wat_server"
+
+# Only which files are WIT, as for WAT above.
+[[contributes.languages]]
+id = "wit"
+name = "WIT"
+patterns = ["*.wit"]
+
+# Of chiploom/zed-wit, which is not on crates.io: there the name is of another project, so the
+# line names the repository. README.md has the other way to get it, and what it does.
+[[contributes.language-servers]]
+id = "wit-server"
+languages = ["wit"]
+projects = ["wasm"]
+program = "wit-language-server"
+install = "cargo install --locked --git https://github.com/chiploom/zed-wit wit-language-server"
 
 # The files that are commands or answer HTTP, with wasmtime.
 [contributes.run]
