@@ -102,6 +102,13 @@ What it takes:
 Tried with wasmtime 52.0.1 running on Linux and lldb-dap of Xcode on macOS, connected over the
 network: not with both on the same machine.
 
+There is another way, which any wasmtime can: lldb starts wasmtime itself
+(`wasmtime run -D debug-info`) and finds the source in what it compiles. The plugin does not
+offer it. On a Mac with Apple Silicon the first breakpoint is reached, and the program cannot go
+on after it: lldb does not take its trap out of the code wasmtime compiled (tried with wasmtime
+52.0.1 and the lldb of Xcode 27.3). On Linux it works with lldb alone, with wasmtime's own frames
+among the program's; it was not tried there inside xmide.
+
 What cargo builds is in `target`, which git ignores, so it is not offered by itself. Say it in
 `.xmide/run.toml`:
 
