@@ -25,7 +25,8 @@ brings none of them: install those you want, where your `PATH` finds them.
 |---|---|---|---|
 | `wat_server`, of [WebAssembly Language Tools](https://github.com/g-plane/wasm-language-tools) (MIT) | Problems, completion, hover, definition and formatting in WAT files | `cargo install wat_server`, or its [other ways](https://github.com/g-plane/wasm-language-tools/blob/main/docs/guide/getting-started/executable.md) | yes: tried with 0.12.0 |
 | `wit-language-server`, of [zed-wit](https://github.com/chiploom/zed-wit) (MIT or Apache-2.0) | Problems, hover, completion of types, references and formatting in WIT files | `cargo install --locked --git https://github.com/chiploom/zed-wit wit-language-server`, or a [release](https://github.com/chiploom/zed-wit/releases) | yes: tried with 0.1.2, on Linux only |
-| [`wasmtime`](https://github.com/bytecodealliance/wasmtime) (Apache-2.0 with the LLVM exception) | Running modules and components, and `.wast` files as tests | `brew install wasmtime`, or its [other ways](https://docs.wasmtime.dev/cli-install.html) | yes: tried with 52.0.1 |
+| [`wasmtime`](https://github.com/bytecodealliance/wasmtime) (Apache-2.0 with the LLVM exception) | Running modules and components, and `.wast` files as tests; debugging, if it has `-g` | `brew install wasmtime`, which has no `-g`, or its [other ways](https://docs.wasmtime.dev/cli-install.html), which have | yes: tried with 52.0.1 |
+| `lldb-dap`, of [LLVM](https://lldb.llvm.org) (Apache-2.0 with the LLVM exception) | Debugging what wasmtime runs | With Xcode, or with LLVM | yes: tried with the one of Xcode 27.3 |
 | `wkg`, of [wasm-pkg-tools](https://github.com/bytecodealliance/wasm-pkg-tools) (Apache-2.0 with the LLVM exception) | Fetching the WIT packages a project depends on | `cargo install wkg`, or a [release](https://github.com/bytecodealliance/wasm-pkg-tools/releases) | yes: tried with 0.16.3, on Linux only |
 
 Without a server the IDE says so once for each project where a file of its language is opened,
@@ -76,6 +77,48 @@ error of types it says only the byte: `wat_server` finds those while you write.
 Not offered are the files that git ignores, such as what cargo leaves in `target`, and those of
 more than 8 MB.
 
+## Debugging
+
+A `*.wasm` file that is a command and has debug information (it was built with `-g`; with cargo,
+the dev profile) has **Debug** beside **Run**. It stops at the breakpoints of the source it was
+built from, with the frames and the variables, and steps. The debugger sees only the
+WebAssembly: none of wasmtime's own frames.
+
+Debug starts `wasmtime run -g 0 file.wasm`, which waits for a debugger on a free port and says
+where; the IDE then starts `lldb-dap`, and lldb connects there. Two things to know:
+
+- It stops once before the program runs, where there is nothing to see: only then can lldb
+  take the breakpoints. Press **Continue**.
+- Breakpoints are set in Rust files. A program in another language is debugged too, without
+  breakpoints in its files yet.
+
+What it takes:
+
+| | macOS | Linux |
+|---|---|---|
+| wasmtime | From [wasmtime.dev](https://wasmtime.dev). The one of Homebrew has no `-g`: Debug then says so in the output | From wasmtime.dev |
+| lldb-dap | The one of Xcode; tried with Xcode 27.3 (LLVM 21) | One newer than 19, with WebAssembly, as the one of [wasi-sdk](https://github.com/WebAssembly/wasi-sdk): lldb 19 does not connect |
+
+Tried with wasmtime 52.0.1 running on Linux and lldb-dap of Xcode on macOS, connected over the
+network: not with both on the same machine.
+
+What cargo builds is in `target`, which git ignores, so it is not offered by itself. Say it in
+`.xmide/run.toml`:
+
+```toml
+[[run]]
+name = "app"
+program = "wasmtime"
+args = ["run", "target/wasm32-wasip2/debug/app.wasm"]
+
+[run.debug]
+debugger = "wasmtime"
+request = "attach"
+# What is started and waits for the debugger, in place of the program above.
+build = { program = "wasmtime", args = ["run", "-g", "0", "target/wasm32-wasip2/debug/app.wasm"] }
+arguments = { attachCommands = ["process connect --plugin wasm connect://${address}"], stopOnEntry = true }
+```
+
 ## WIT packages
 
 A WIT package names others, as `wasi:http`, whose files are kept in the `deps` folder inside its
@@ -120,13 +163,13 @@ XMIDE_PLUGINS_DIR=.. cargo run
 
 ## What is in it
 
-- `xmide-plugin.toml`: the manifest, with the language servers, the kind of project, the tests and how
-  wasmtime writes an error.
+- `xmide-plugin.toml`: the manifest, with the language servers, the debugger, the kind of
+  project, the tests and how wasmtime writes an error.
 - `plugin.wasm`: the plugin's code, built from `src` with `./build.sh`, so that nothing has to be
   built to install it:
   - `src/exports.rs`: what can be done with a file. A `.wasm` is read with
     [wasmparser](https://github.com/bytecodealliance/wasm-tools) (MIT, among others);
-  - `src/runs.rs`: how each is run;
+  - `src/runs.rs`: how each is run, and debugged;
   - `src/packages.rs`: the folders that are WIT packages, and how wkg fetches for one;
   - `src/wast.rs`: the scripts that are tests, and what wasmtime says of one that fails;
   - `src/lib.rs`: the calls of the IDE.

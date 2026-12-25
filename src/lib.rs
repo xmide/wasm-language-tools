@@ -315,6 +315,27 @@ mod tests {
     }
 
     #[test]
+    fn the_debugger_is_started_when_wasmtime_says_where_it_waits() {
+        let manifest = manifest();
+        let [debugger] = &manifest.debuggers[..] else {
+            panic!("one debugger");
+        };
+        assert_eq!(
+            (debugger.id.as_str(), &debugger.languages[..]),
+            ("wasmtime", &["rust".to_owned()][..])
+        );
+        let adapter = debugger.adapter.as_ref().expect("an adapter");
+        assert!(adapter.install.is_some() && adapter.args[1].contains("exec lldb-dap"));
+        // As wasmtime 52.0.1 wrote it, and the line after it, which is not the one.
+        let line = regex::Regex::new(adapter.ready.as_deref().unwrap()).unwrap();
+        let found = line.captures("Debugger: Debugger listening on 127.0.0.1:39579");
+        assert_eq!(&found.unwrap()["address"], "127.0.0.1:39579");
+        let next = "Debugger: In LLDB, attach with: process connect --plugin wasm \
+                    connect://127.0.0.1:39579";
+        assert!(!line.is_match(next));
+    }
+
+    #[test]
     fn the_errors_of_wasmtime_with_a_place_are_read() {
         let manifest = manifest();
         let [errors] = &manifest.problems[..] else {

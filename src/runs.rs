@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use xm_plugin_api::guest::run::RunConfiguration;
+use xm_plugin_api::guest::run::{BuildStep, DebugRequest, RunConfiguration, RunDebug};
 
 use crate::exports::{self, Uses};
 
@@ -15,6 +15,25 @@ pub const PATTERNS: [&str; 2] = ["*.wat", "*.wasm"];
 
 /// The largest file the IDE gives, in bytes.
 const MAX_SIZE: u64 = 8 * 1024 * 1024;
+
+/// The debugger of the manifest: lldb, connected to wasmtime.
+const DEBUGGER: &str = "wasmtime";
+
+/// What lldb is told once wasmtime says where it waits, which the IDE puts for `${address}`
+/// (decision-87). It stops there first, before the program runs: only then does lldb know
+/// the program, and can take the breakpoints.
+const ATTACH: &str = r#"{"attachCommands":["process connect --plugin wasm connect://${address}"],"stopOnEntry":true}"#;
+
+/// Starts wasmtime so that it waits for a debugger, on a port that is free, with the file
+/// it is given. Not every wasmtime can: one built without it says where to get one that
+/// does, with the code of a shell for a program that it does not find.
+const WAIT: &str = concat!(
+    "wasmtime run --help 2>/dev/null | grep -q -e --gdbstub || { ",
+    "echo 'This wasmtime cannot wait for a debugger (it has no -g), as the one of Homebrew.'; ",
+    "echo 'To get one that can: https://wasmtime.dev'; ",
+    "exit 127; }; ",
+    r#"exec wasmtime run -g 0 "$1""#,
+);
 
 /// Where what answers HTTP is served. wasmtime by itself would let other machines in.
 const ADDRESS: &str = "127.0.0.1:8080";
@@ -68,23 +87,35 @@ impl Project {
             let known = (file.size, file.modified, uses);
             self.known.insert(file.path.clone(), known);
             if uses.run {
-                found.push(configuration(&file.path, false));
+                found.push(configuration(&file.path, false, uses.debug));
             }
             if uses.serve {
-                found.push(configuration(&file.path, true));
+                found.push(configuration(&file.path, true, false));
             }
         }
         found
     }
 }
 
-/// How the file at `path` is run, or served.
-fn configuration(path: &str, serve: bool) -> RunConfiguration {
+/// How the file at `path` is run, or served, and debugged if it is a command that `debugs`.
+fn configuration(path: &str, serve: bool, debugs: bool) -> RunConfiguration {
     // Not to be taken for an option.
     let file = match path.starts_with('-') {
         true => format!("./{path}"),
         false => path.to_owned(),
     };
+    let debug = debugs.then(|| RunDebug {
+        debugger: DEBUGGER.into(),
+        request: DebugRequest::Attach,
+        arguments: ATTACH.into(),
+        // What is started and waits, in place of the program above.
+        build: Some(BuildStep {
+            program: "sh".into(),
+            args: ["-c", WAIT, "sh", &file].map(str::to_owned).into(),
+            cwd: None,
+            env: Vec::new(),
+        }),
+    });
     let (id, label, args) = match serve {
         false => (
             format!("run:{path}"),
@@ -111,7 +142,7 @@ fn configuration(path: &str, serve: bool) -> RunConfiguration {
         // The root, where the paths of the files are from.
         cwd: None,
         env: Vec::new(),
-        debug: None,
+        debug,
     }
 }
 
@@ -165,6 +196,46 @@ mod tests {
             expected.map(|(label, args)| (label, args.to_owned()))
         );
         assert_eq!(ids(&found)[2..], ["run:b/both.wat", "serve:b/both.wat"]);
+    }
+
+    #[test]
+    fn a_command_with_debug_information_is_debugged_with_a_wasmtime_that_waits() {
+        let debugged = r#"(module (func (export "_start")) (@custom ".debug_info" "\00"))"#;
+        let read = |path: &str| {
+            Some(match path {
+                "plain.wasm" => wat::parse_str(COMMAND).unwrap(),
+                _ => wat::parse_str(debugged).unwrap(),
+            })
+        };
+        let files = ["-x.wasm", "plain.wasm"].map(|path| file(path, 1));
+        let found = Project::default().find(&files, read, || false);
+        let [with, without] = &found[..] else {
+            panic!("two commands: {:?}", ids(&found));
+        };
+        assert_eq!(
+            (without.debug.is_none(), &with.args[..]),
+            (true, &["run".to_owned(), "./-x.wasm".into()][..])
+        );
+        let debug = with.debug.as_ref().unwrap();
+        assert_eq!(
+            (debug.debugger.as_str(), debug.request),
+            ("wasmtime", DebugRequest::Attach)
+        );
+        // What lldb-dap is told has the place for what wasmtime says, and is JSON: no quote
+        // or brace is left open.
+        assert!(debug.arguments.contains("connect://${address}\""));
+        let count = |it: char| debug.arguments.matches(it).count();
+        assert_eq!(
+            (count('{'), count('['), count('"') % 2),
+            (count('}'), count(']'), 0)
+        );
+        // What waits is not what is run: a shell that looks for -g first.
+        let waits = debug.build.as_ref().unwrap();
+        assert_eq!(waits.program, "sh");
+        assert_eq!(waits.args[..2], ["-c".to_owned(), WAIT.to_owned()]);
+        assert_eq!(waits.args[2..], ["sh".to_owned(), "./-x.wasm".to_owned()]);
+        assert!(WAIT.ends_with(r#"exec wasmtime run -g 0 "$1""#) && WAIT.contains("exit 127"));
+        assert!(WAIT.contains("https://wasmtime.dev"));
     }
 
     #[test]

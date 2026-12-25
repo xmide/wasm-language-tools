@@ -9,6 +9,8 @@ pub struct Uses {
     pub run: bool,
     /// It answers HTTP, for `wasmtime serve`.
     pub serve: bool,
+    /// It says which lines of which source it was built from, for a debugger.
+    pub debug: bool,
 }
 
 impl Uses {
@@ -31,6 +33,9 @@ impl Uses {
     }
 }
 
+/// The section with the debug information of a module, in the format DWARF.
+const DEBUG_INFO: &str = ".debug_info";
+
 /// What can be done with a `.wasm` file. Of one that is not valid, what was read of it says.
 pub fn of_binary(bytes: &[u8]) -> Uses {
     let mut uses = Uses::default();
@@ -43,6 +48,10 @@ pub fn of_binary(bytes: &[u8]) -> Uses {
             Ok(Payload::ExportSection(exports)) if depth == 1 => {
                 let exports = exports.into_iter().flatten();
                 exports.for_each(|export| uses.module_exports(export.name));
+            }
+            // Of the file or of a module inside it: that is where a compiler leaves it.
+            Ok(Payload::CustomSection(section)) if section.name() == DEBUG_INFO => {
+                uses.debug = true;
             }
             Ok(Payload::ComponentExportSection(exports)) if depth == 1 => {
                 let exports = exports.into_iter().flatten();
@@ -152,10 +161,12 @@ mod tests {
     const RUN: Uses = Uses {
         run: true,
         serve: false,
+        debug: false,
     };
     const SERVE: Uses = Uses {
         run: false,
         serve: true,
+        debug: false,
     };
 
     /// A component that exports an interface with the function `run`, as `name`.
@@ -199,6 +210,22 @@ mod tests {
             let binary = wat::parse_str(&text).unwrap_or_else(|error| panic!("{text}: {error}"));
             assert_eq!(of_binary(&binary), uses, "{text}");
         }
+    }
+
+    #[test]
+    fn a_binary_with_debug_information_can_be_debugged_also_if_it_is_inside_a_component() {
+        let with = |text: &str| {
+            let text = text.replace("DEBUG", r#"(@custom ".debug_info" "\00")"#);
+            of_binary(&wat::parse_str(&text).unwrap())
+        };
+        let debugged = Uses { debug: true, ..RUN };
+        assert_eq!(with(r#"(module (func (export "_start")) DEBUG)"#), debugged);
+        let inside =
+            component("wasi:cli/run@0.2.0").replace("(core module $m", "(core module $m DEBUG");
+        assert_eq!(with(&inside), debugged);
+        // Other sections of its own say nothing.
+        let other = r#"(module (func (export "_start")) (@custom "name" "\00"))"#;
+        assert_eq!(of_binary(&wat::parse_str(other).unwrap()), RUN);
     }
 
     #[test]
